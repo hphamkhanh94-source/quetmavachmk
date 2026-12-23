@@ -1,1 +1,127 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Quét Mã Vạch AI — Sách & Truyện</title>
+  <style>
+    body{font-family:system-ui,sans-serif;margin:0;background:#f4f5f7;color:#111}
+    .wrap{max-width:720px;margin:0 auto;padding:16px}
+    .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+    input,select,textarea,button{width:100%;box-sizing:border-box;padding:10px;margin:6px 0;border-radius:8px;border:1px solid #d0d5dd;font-size:15px}
+    button{background:#111827;color:#fff;border:0;font-weight:600;cursor:pointer}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .item{border-top:1px solid #eee;padding:10px 0}
+    .muted{color:#667085;font-size:13px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h2>Quét Mã Vạch AI — Truyện, Sách & Sản phẩm</h2>
+    <label class="muted">Gemini API Key (lưu trên máy)</label>
+    <input id="apiKey" type="password" placeholder="AIza..." />
+    <button onclick="saveKey()">Lưu API Key</button>
+  </div>
+
+  <div class="card">
+    <h3>Thêm / Tra cứu mã vạch</h3>
+    <input id="barcode" placeholder="Mã vạch / ISBN (vd: 978... hoặc 893...)" />
+    <button onclick="lookupAI()">Tự điền bằng Gemini AI</button>
+    <div class="row">
+      <select id="type">
+        <option>Truyện tranh / Manga</option>
+        <option>Sách / Light Novel</option>
+        <option>Sản phẩm khác</option>
+      </select>
+      <input id="volume" placeholder="Tập / Phiên bản" />
+    </div>
+    <input id="title" placeholder="Tên truyện / sách / sản phẩm" />
+    <div class="row">
+      <input id="author" placeholder="Tác giả / Thương hiệu" />
+      <input id="publisher" placeholder="NXB" />
+    </div>
+    <div class="row">
+      <input id="price" placeholder="Giá (đ)" />
+      <input id="qty" type="number" value="1" min="1" placeholder="Số lượng" />
+    </div>
+    <div class="row">
+      <input id="location" placeholder="Vị trí (Kệ A, Hộp chống ẩm...)" />
+      <input id="condition" placeholder="Bảo quản (Bọc plastic, Silica gel...)" />
+    </div>
+    <textarea id="note" rows="2" placeholder="Ghi chú"></textarea>
+    <button onclick="addItem()">Lưu vào danh sách</button>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <input id="search" oninput="render()" placeholder="Tìm tên, mã, tác giả..." />
+      <button onclick="exportCSV()">Xuất CSV (Excel)</button>
+    </div>
+    <div id="list"></div>
+  </div>
+</div>
+<script>
+const KEY_STORAGE = 'gemini_api_key_scanner';
+const DATA_STORAGE = 'barcode_collection_v1';
+document.getElementById('apiKey').value = localStorage.getItem(KEY_STORAGE) || '';
+
+function saveKey(){
+  localStorage.setItem(KEY_STORAGE, document.getElementById('apiKey').value.trim());
+  alert('Đã lưu API Key trên trình duyệt.');
+}
+
+async function lookupAI(){
+  const key = localStorage.getItem(KEY_STORAGE) || document.getElementById('apiKey').value.trim();
+  const code = document.getElementById('barcode').value.trim();
+  if(!key) return alert('Nhập Gemini API Key trước.');
+  if(!code) return alert('Nhập mã vạch / ISBN trước.');
+  const prompt = `Tra cứu mã vạch/ISBN ${code} cho sách, truyện tranh hoặc sản phẩm tại Việt Nam. Trả về JSON duy nhất không markdown với các khóa: title, type, volume, author, publisher, price, note.`;
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+  });
+  const data = await res.json();
+  const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const match = txt.match(/\{[\s\S]*\}/);
+  if(!match) return alert('AI chưa trả về JSON rõ ràng, bạn điền tay giúp.');
+  const info = JSON.parse(match[0]);
+  if(info.title) title.value = info.title;
+  if(info.type) type.value = info.type;
+  if(info.volume) volume.value = info.volume;
+  if(info.author) author.value = info.author;
+  if(info.publisher) publisher.value = info.publisher;
+  if(info.price) price.value = info.price;
+  if(info.note) note.value = info.note;
+}
+
+function getItems(){ return JSON.parse(localStorage.getItem(DATA_STORAGE) || '[]'); }
+function addItem(){
+  const items = getItems();
+  items.unshift({
+    barcode:barcode.value.trim(), type:type.value, volume:volume.value.trim(),
+    title:title.value.trim(), author:author.value.trim(), publisher:publisher.value.trim(),
+    price:price.value.trim(), qty:Number(qty.value||1), location:location.value.trim(),
+    condition:condition.value.trim(), note:note.value.trim()
+  });
+  localStorage.setItem(DATA_STORAGE, JSON.stringify(items));
+  render();
+}
+function render(){
+  const q = (search.value||'').toLowerCase();
+  const items = getItems().filter(x => JSON.stringify(x).toLowerCase().includes(q));
+  list.innerHTML = items.map(x => `<div class="item"><b>${x.title||'(Chưa đặt tên)'}</b> <span class="muted">(${x.barcode||'-'})</span><br><span class="muted">${x.type} · Tập: ${x.volume||'-'} · SL: ${x.qty} · ${x.location||''}</span></div>`).join('') || '<p class="muted">Chưa có mục nào.</p>';
+}
+function exportCSV(){
+  const items = getItems();
+  const headers = ['barcode','type','volume','title','author','publisher','price','qty','location','condition','note'];
+  const rows = [headers.join(','), ...items.map(x => headers.map(h => `"${String(x[h]||'').replaceAll('"','""')}"`).join(','))];
+  const blob = new Blob(['\uFEFF'+rows.join('\n')],{type:'text/csv;charset=utf-8;'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'bo-suu-tap.csv'; a.click();
+}
+render();
+</script>
+</body>
+</html>
 
